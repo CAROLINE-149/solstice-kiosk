@@ -1,0 +1,33 @@
+'use strict';
+
+/**
+ * ⚠️⚠️⚠️ DEPRECATED — DO NOT USE — Day 3 original spec only ⚠️⚠️⚠️
+ * ---------------------------------------------------------------------
+ * Removed from the live code path on Day 4. The vendor killed this
+ * synchronous print API with no extension. Moved here (out of src/,
+ * not required by any active file) purely as a historical record of
+ * what the pre-pivot integration looked like.
+ *
+ * Replacement: src/printerQueueClient.js (publishes to the vendor's
+ * message queue) + src/webhookVerify.js (verifies the async
+ * completion callback).
+ * ---------------------------------------------------------------------
+ */
+
+const config = require('./config');
+
+async function printBadgeSync(attendeeId, name) {
+  const res = await fetch(`${config.VENDOR_SYNC_URL}/print`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ attendeeId, name }),
+  });
+
+  if (!res.ok) {
+    throw new Error(`Vendor print API responded with ${res.status}`);
+  }
+
+  return res.json(); // { status: 'success', printJobId, attendeeId }
+}
+
+module.exports = { printBadgeSync };

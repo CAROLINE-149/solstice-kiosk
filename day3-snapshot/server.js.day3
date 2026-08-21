@@ -1,0 +1,78 @@
+'use strict';
+
+/**
+ * KIOSK API — SYNCHRONOUS FLOW (Day 3 / original spec)
+ * ---------------------------------------------------------------------
+ * POST /checkin/:attendeeId
+ *   1. If attendee is already checked in -> reject, no reprint.
+ *   2. Otherwise call the vendor synchronously and WAIT.
+ *   3. Only mark "Checked In" once the print call succeeds.
+ * ---------------------------------------------------------------------
+ */
+
+const express = require('express');
+const config = require('./config');
+const store = require('./checkinStore');
+const { printBadgeSync } = require('./printerClient');
+
+const app = express();
+app.use(express.json());
+
+app.get('/health', (req, res) => res.json({ status: 'ok', mode: 'sync' }));
+
+app.post('/checkin/:attendeeId', async (req, res) => {
+  const { attendeeId } = req.params;
+  const { name } = req.body;
+
+  if (!name) {
+    return res.status(400).json({ error: 'name is required' });
+  }
+
+  const existing = await store.getStatus(attendeeId);
+  if (existing && existing.status === 'checked_in') {
+    console.log(`[kiosk] Duplicate scan blocked for ${attendeeId}`);
+    return res.status(409).json({
+      status: 'already_checked_in',
+      message: `${name} is already checked in — no badge reprinted.`,
+      checkedInAt: existing.checkedInAt,
+    });
+  }
+
+  try {
+    console.log(`[kiosk] Scanning ${attendeeId} (${name}) — calling vendor synchronously...`);
+    const printResult = await printBadgeSync(attendeeId, name);
+
+    if (printResult.status !== 'success') {
+      return res.status(502).json({ status: 'print_failed', message: 'Printer did not confirm success.' });
+    }
+
+    const record = await store.markCheckedIn(attendeeId, printResult.printJobId);
+    console.log(`[kiosk] ${name} (${attendeeId}) — Checked In`);
+
+    return res.status(200).json({
+      status: 'checked_in',
+      message: `${name} — Checked In`,
+      printJobId: record.printJobId,
+      checkedInAt: record.checkedInAt,
+    });
+  } catch (err) {
+    console.error('[kiosk] Print call failed:', err.message);
+    return res.status(502).json({ status: 'print_failed', message: err.message });
+  }
+});
+
+app.get('/checkin/:attendeeId', async (req, res) => {
+  const record = await store.getStatus(req.params.attendeeId);
+  if (!record) return res.status(404).json({ status: 'not_checked_in' });
+  res.json(record);
+});
+
+function start() {
+  app.listen(config.PORT, () => {
+    console.log(`[kiosk] Kiosk API (SYNC mode) listening on http://localhost:${config.PORT}`);
+    console.log(`  POST /checkin/:attendeeId  { name }`);
+    console.log(`  GET  /checkin/:attendeeId`);
+  });
+}
+
+module.exports = { app, start };
